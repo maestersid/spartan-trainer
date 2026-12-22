@@ -8,7 +8,7 @@ export const RACE = '2027-05-01';
 export const DEFAULT_PROFILE = {
 	startWeight: null, goalWeight: null, pullups: 4, hang: 20, pushups: 15,
 	longestRun: 3, pace: '9:30', goalPace: '9:00', dbMax: null,
-	knee: false, shoulder: false, back: false, heart: false,
+	knee: false, shoulder: false, back: false, heart: false, pullupBar: true,
 };
 
 // Saturday miles by week (index 0 is the baseline week). Week 17 is the race.
@@ -70,6 +70,14 @@ function runs(state, before, ids = RUN_IDS) {
 		.flatMap((l) => ids
 			.map((id) => ({ date: l.date, id, miles: Number(l.entries?.[id]?.miles), minutes: Number(l.entries?.[id]?.minutes) }))
 			.filter((r) => r.miles > 0));
+}
+
+/** Planned runs plus imported runs from other days, for judging distance. */
+function allRuns(state, before) {
+	const extra = Object.entries(state.extraRuns ?? {})
+		.filter(([date]) => date < before)
+		.map(([date, run]) => ({ date, ...run }));
+	return [...runs(state, before), ...extra];
 }
 
 /** Pace in seconds per mile for every easy and long run with a time. */
@@ -189,7 +197,9 @@ const WARMUP = ex('warmup', 'Warm-up', '5-8 min: easy cardio, leg swings, arm ci
 
 function strengthPull(c, home) {
 	const blocks = [WARMUP];
+	const bar = c.profile.pullupBar && !c.profile.shoulder;
 	if (home) {
+		if (bar) blocks.push(pullups(c), hang(c));
 		blocks.push(
 			lift(c, 'dbrow', 'One-arm dumbbell row', '10 each side', true),
 			lift(c, 'dbpullover', 'Dumbbell pullover', '12', true),
@@ -231,9 +241,12 @@ function strengthLegs(c, home) {
 function circuit(c) {
 	const rounds = c.sets;
 	const pushMax = c.best('pushup', 'reps', c.profile.pushups);
+	const finisher = c.profile.pullupBar && !c.profile.shoulder
+		? [ex('barfinish', 'Doorway bar finisher', '3 × half your max pull-ups, hanging 10 s after each set'), hang(c)]
+		: [];
 	return {
 		title: 'Home obstacle circuit',
-		minutes: 35,
+		minutes: finisher.length ? 42 : 35,
 		blocks: [
 			WARMUP,
 			ex('rounds', 'Circuit', `${rounds} rounds, 40 s work and 20 s rest per move`),
@@ -244,6 +257,7 @@ function circuit(c) {
 			ex('pushup', 'Push-ups', `first round max (log it), then ${Math.max(5, Math.round(pushMax * 0.6))} per round`, 'reps'),
 			ex('crawl', 'Bear crawl', '40 s'),
 			lift(c, 'suitcase', 'Suitcase hold, one dumbbell', '20 s each side', true),
+			...finisher,
 		],
 	};
 }
@@ -257,8 +271,8 @@ function speedRun(c) {
 	let title;
 	let work;
 	if (c.phase === 'Strength' && c.week % 2 === 0) {
-		title = 'Hill repeats';
-		work = `${7 - trim} × 90 s uphill (treadmill 6-8% or a real hill), walk down to recover`;
+		title = 'Rough ground intervals';
+		work = `${7 - trim} × 90 s hard on grass or dirt (treadmill 3% if indoors), easy jog between`;
 	} else if (c.week % 2 === 1) {
 		title = 'Intervals';
 		const long = c.phase === 'Peak';
@@ -297,7 +311,7 @@ function easyRun(c) {
 
 /** Longest logged run in the last three weeks, falling back to the profile. */
 function recentLongest(c) {
-	const all = runs(c.state, c.date);
+	const all = allRuns(c.state, c.date);
 	if (!all.length) return Number(c.profile.longestRun);
 	const recent = all.filter((r) => daysBetween(r.date, c.date) <= 21);
 	if (recent.length) return Math.max(...recent.map((r) => r.miles));
@@ -320,8 +334,9 @@ function longRun(c) {
 		}
 	}
 	const blocks = [ex('longrun', 'Long run', `${miles(target)} mi at about ${formatPace(c.comfortable + 60)}/mi. Walk breaks are fine.`, 'run')];
-	if (c.week >= 9 && !lighter) blocks.push(ex('obstacles', 'Trail or obstacle practice', 'Run hills or trail if you can, and stop twice for 15 burpees'));
+	if (c.week >= 9 && !lighter) blocks.push(ex('obstacles', 'Trail or obstacle practice', 'Run grass, dirt or trail like a farm course, and stop twice for 15 burpees'));
 	if (c.week >= 6) blocks.push(ex('fuel', 'Fuel practice', 'Carry water, take 30 g carbs every 45 min past the first hour'));
+	if (c.week >= 14) notes.push('Early May can be warm and humid. Practice running in the warmer part of the day and carry water.');
 	return { title: `Long run: ${miles(target)} mi`, minutes: Math.round((target * (c.comfortable + 60)) / 60), blocks, notes };
 }
 
@@ -357,7 +372,7 @@ export function buildSession(state, date, { today = date, home = false } = {}) {
 	const none = (type, title, text) => ({ type, title, minutes: 0, blocks: [], notes: [text], adjustments: [], week: weekOf(date), phase: '' });
 	if (date < START) return none('pre', 'Plan starts January 1', 'Use the time to set up your profile and take a starting weight.');
 	if (date > RACE) return none('done', 'Race complete', 'Log how it went, then recover.');
-	if (date === RACE) return none('race', 'Race day: Spartan Beast', 'Start slow, walk the steep climbs, eat and drink early. Finish strong.');
+	if (date === RACE) return none('race', 'Race day: Spartan Beast', 'Start slow, save your grip for the obstacles, eat and drink early. Finish strong.');
 	const dow = dayOfWeek(date);
 	if (dow === 0) return { ...none('rest', 'Rest day', 'Full rest. A walk and some stretching are fine.'), phase: phaseOf(weekOf(date)) };
 

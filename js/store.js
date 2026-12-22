@@ -4,7 +4,7 @@ import { DEFAULT_PROFILE } from './plan.js';
 const KEY = 'spartan-trainer';
 export const VERSION = 1;
 
-const empty = () => ({ version: VERSION, profile: { ...DEFAULT_PROFILE }, setupDone: false, logs: {}, weights: {} });
+const empty = () => ({ version: VERSION, profile: { ...DEFAULT_PROFILE }, setupDone: false, logs: {}, weights: {}, extraRuns: {} });
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Validate data from disk or a backup file. Throws on anything unusable. */

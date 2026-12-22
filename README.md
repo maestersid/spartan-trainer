@@ -16,10 +16,14 @@ The app is hosted with GitHub Pages from the `main` branch, so a push updates it
 
 Workout data is kept on each device and is never uploaded. Move it with **Profile > Export backup / Import backup**.
 
+## Garmin runs
+
+On the Garmin Connect website (not the phone app), open **Activities**, scroll to the oldest run you want, and choose **Export CSV**. Then use **Progress > Import runs from Garmin**. A run on a planned run day completes that session; runs on other days still count toward your longest recent run. Importing the same file twice does not duplicate anything.
+
 ## The plan
 
 - Jan 1-2: baseline tests. Jan 4 to May 1: 17 weeks (Base, Build, Strength, Peak, Taper), with cutback weeks 4, 8 and 12.
-- Mon pull and grip, Tue speed or hills, Wed legs and carries, Thu easy run and rope, Fri home circuit, Sat long run, Sun rest.
+- Mon pull and grip, Tue speed or rough ground, Wed legs and carries, Thu easy run and rope, Fri home circuit, Sat long run, Sun rest.
 
 ## How it adapts
 

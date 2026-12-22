@@ -1,6 +1,7 @@
 import * as plan from './plan.js';
 import { load, save, normalize } from './store.js';
 import { lineChart } from './chart.js';
+import { readRuns, applyRuns } from './garmin.js';
 
 let state = load();
 const view = document.getElementById('view');
@@ -154,6 +155,12 @@ function renderProgress() {
 			<button class="primary">Save weight</button>
 			<p class="note">${escape(plan.weightAdvice(state, today))}</p>
 		</form>
+		<section class="card">
+			<h3>Import runs from Garmin</h3>
+			<p class="muted">On the Garmin Connect website, open Activities, scroll to the oldest run you want, then choose Export CSV.</p>
+			<label>Distance units in that file<select id="unit"><option value="mi">Miles</option><option value="km">Kilometers</option></select></label>
+			<label class="filebutton">Choose Activities CSV<input type="file" id="garmin" accept=".csv,text/csv"></label>
+		</section>
 		<div id="charts"></div>
 		<section class="card">
 			<h3>Eating for the goal</h3>
@@ -176,6 +183,20 @@ function renderProgress() {
 		lineChart('Easy and long run pace (min/mi, lower is faster)', plan.paceHistory(state), plan.formatPace),
 	);
 
+	view.querySelector('#garmin').addEventListener('change', async (e) => {
+		const file = e.target.files[0];
+		if (!file) return;
+		try {
+			const days = readRuns(await file.text(), view.querySelector('#unit').value);
+			const { planned, extra } = applyRuns(state, days, today);
+			if (!persist()) return;
+			render();
+			alert(planned + extra ? `Imported ${planned} planned run day(s) and ${extra} extra run day(s).` : 'No runs found to import.');
+		} catch (error) {
+			alert(`Import failed: ${error.message}`);
+		}
+	});
+
 	view.querySelector('#weigh').addEventListener('submit', (e) => {
 		e.preventDefault();
 		const data = new FormData(e.target);
@@ -197,6 +218,7 @@ const NUMBERS = [
 ];
 const PACES = [['pace', 'Comfortable pace (min:sec per mile)'], ['goalPace', 'Goal pace (min:sec per mile)']];
 const FLAGS = [
+	['pullupBar', 'I have a pull-up bar at home'],
 	['knee', 'Knee, shin or foot trouble'],
 	['shoulder', 'Shoulder or elbow trouble'],
 	['back', 'Lower back trouble'],
