@@ -12,7 +12,7 @@ Open http://localhost:8123. In Chrome or Edge, use the install icon in the addre
 
 ## Install on Android
 
-Android only installs web apps served over **HTTPS**, so the folder has to be hosted (GitHub Pages works and is free). Then open the address in Chrome and choose **Add to Home screen > Install**. It works offline after the first load.
+The app is hosted with GitHub Pages from the `main` branch, so a push updates it. Open https://maestersid.github.io/spartan-trainer/ in Chrome and choose **Add to Home screen > Install**. It works offline after the first load.
 
 Workout data is kept on each device and is never uploaded. Move it with **Profile > Export backup / Import backup**.
 
