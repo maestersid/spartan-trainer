@@ -18,7 +18,15 @@ Workout data is kept on each device and is never uploaded. Move it with **Profil
 
 ## Garmin runs
 
-On the Garmin Connect website (not the phone app), open **Activities**, scroll to the oldest run you want, and choose **Export CSV**. Then use **Progress > Import runs from Garmin**. A run on a planned run day completes that session; runs on other days still count toward your longest recent run. Importing the same file twice does not duplicate anything.
+On the Garmin Connect website (not the phone app), open **Activities**, scroll to the oldest run you want, and choose **Export CSV**. Then use **Progress > Import runs from your watch**. A run on a planned run day completes that session; runs on other days still count toward your longest recent run. Importing the same file twice does not duplicate anything.
+
+## Apple Watch runs
+
+On the iPhone, open the **Health** app, tap your picture, choose **Export All Health Data**, and save the file. Then use **Progress > Import runs from your watch > Choose export.zip**. The export holds all of your health data; the app reads only running workouts, on your device, and uploads nothing.
+
+## Install on iPhone
+
+Open the hosted address in Safari, tap **Share**, then **Add to Home Screen**. Set up your profile in the installed app, which keeps its own data.
 
 ## The plan
 
@@ -45,3 +53,7 @@ node --test
 ```
 
 This is general training guidance, not medical advice.
+
+## License
+
+[MIT](LICENSE)

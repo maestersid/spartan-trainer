@@ -1,7 +1,7 @@
 // Offline support. Network first, so updates show up; cache when there is no signal.
 const CACHE = 'spartan-v1';
 const FILES = [
-	'./', 'index.html', 'css/app.css', 'js/app.js', 'js/plan.js', 'js/store.js', 'js/chart.js', 'js/garmin.js',
+	'./', 'index.html', 'css/app.css', 'js/app.js', 'js/plan.js', 'js/store.js', 'js/chart.js', 'js/garmin.js', 'js/apple.js', 'js/runs.js',
 	'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

@@ -1,5 +1,5 @@
-// Reads the CSV that Garmin Connect's Activities page exports, and files runs under their dates.
-import { buildSession } from './plan.js';
+// Reads the CSV that Garmin Connect's Activities page exports, and totals runs by date.
+import { roundDays } from './runs.js';
 
 const KM_PER_MILE = 1.609344;
 
@@ -62,32 +62,5 @@ export function readRuns(text, unit = 'mi') {
 		total.miles += miles;
 		total.minutes += minutes;
 	}
-	const round = (n) => Math.round(n * 100) / 100;
-	for (const total of Object.values(days)) {
-		total.miles = round(total.miles);
-		total.minutes = round(total.minutes);
-	}
-	return days;
-}
-
-/**
- * Put imported runs into the state. A run on a planned run day completes that session.
- * Any other run is kept as an extra, which still counts toward your longest recent run.
- */
-export function applyRuns(state, days, today) {
-	let planned = 0;
-	let extra = 0;
-	for (const [date, run] of Object.entries(days)) {
-		if (date > today) continue;
-		const block = buildSession(state, date, { today }).blocks.find((b) => b.track === 'run');
-		if (!block) {
-			state.extraRuns[date] = run;
-			extra++;
-			continue;
-		}
-		const log = state.logs[date] ?? {};
-		state.logs[date] = { rpe: null, note: '', ...log, status: 'done', entries: { ...log.entries, [block.id]: run } };
-		planned++;
-	}
-	return { planned, extra };
+	return roundDays(days);
 }

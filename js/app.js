@@ -1,7 +1,9 @@
 import * as plan from './plan.js';
 import { load, save, normalize } from './store.js';
 import { lineChart } from './chart.js';
-import { readRuns, applyRuns } from './garmin.js';
+import { readRuns } from './garmin.js';
+import { readAppleRuns } from './apple.js';
+import { applyRuns } from './runs.js';
 
 let state = load();
 const view = document.getElementById('view');
@@ -156,10 +158,15 @@ function renderProgress() {
 			<p class="note">${escape(plan.weightAdvice(state, today))}</p>
 		</form>
 		<section class="card">
-			<h3>Import runs from Garmin</h3>
+			<h3>Import runs from your watch</h3>
+			<p><strong>Garmin</strong></p>
 			<p class="muted">On the Garmin Connect website, open Activities, scroll to the oldest run you want, then choose Export CSV.</p>
 			<label>Distance units in that file<select id="unit"><option value="mi">Miles</option><option value="km">Kilometers</option></select></label>
 			<label class="filebutton">Choose Activities CSV<input type="file" id="garmin" accept=".csv,text/csv"></label>
+			<p><strong>Apple Watch</strong></p>
+			<p class="muted">On the iPhone, open the Health app, tap your picture, choose Export All Health Data and save the file. Large exports take a minute to read.</p>
+			<label class="filebutton">Choose export.zip<input type="file" id="apple" accept=".zip,.xml,application/zip,text/xml"></label>
+			<p id="importing" class="muted" role="status"></p>
 		</section>
 		<div id="charts"></div>
 		<section class="card">
@@ -183,19 +190,26 @@ function renderProgress() {
 		lineChart('Easy and long run pace (min/mi, lower is faster)', plan.paceHistory(state), plan.formatPace),
 	);
 
-	view.querySelector('#garmin').addEventListener('change', async (e) => {
-		const file = e.target.files[0];
+	const importRuns = (id, reader) => view.querySelector(id).addEventListener('change', async (e) => {
+		const input = e.target;
+		const file = input.files[0];
 		if (!file) return;
+		const status = view.querySelector('#importing');
+		status.textContent = 'Reading the file...';
 		try {
-			const days = readRuns(await file.text(), view.querySelector('#unit').value);
+			const days = await reader(file);
 			const { planned, extra } = applyRuns(state, days, today);
 			if (!persist()) return;
-			render();
+			if (tab === 'progress') render();
 			alert(planned + extra ? `Imported ${planned} planned run day(s) and ${extra} extra run day(s).` : 'No runs found to import.');
 		} catch (error) {
+			status.textContent = '';
+			input.value = '';
 			alert(`Import failed: ${error.message}`);
 		}
 	});
+	importRuns('#garmin', async (file) => readRuns(await file.text(), view.querySelector('#unit').value));
+	importRuns('#apple', readAppleRuns);
 
 	view.querySelector('#weigh').addEventListener('submit', (e) => {
 		e.preventDefault();

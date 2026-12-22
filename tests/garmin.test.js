@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readRuns, applyRuns } from '../js/garmin.js';
+import { readRuns } from '../js/garmin.js';
+import { applyRuns } from '../js/runs.js';
 import { DEFAULT_PROFILE, buildSession } from '../js/plan.js';
 
 const CSV = `Activity Type,Date,Title,Distance,Time,Avg Pace,Moving Time
