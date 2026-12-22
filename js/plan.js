@@ -2,18 +2,23 @@
 // A "state" is { profile, logs: { [date]: log }, weights: { [date]: lb } }.
 
 export const START = '2027-01-01';
-export const FIRST_MONDAY = '2027-01-04';
 export const RACE = '2027-05-01';
+
+export const RACE_TYPES = {
+	sprint: { label: 'Sprint (5K)', name: 'Spartan Sprint', firstLong: 2, peakLong: 5 },
+	super: { label: 'Super (10K)', name: 'Spartan Super', firstLong: 3, peakLong: 8 },
+	beast: { label: 'Beast (21K, 13 mi)', name: 'Spartan Beast', firstLong: 3, peakLong: 12 },
+};
 
 export const DEFAULT_PROFILE = {
 	startWeight: null, goalWeight: null, pullups: 4, hang: 20, pushups: 15,
+	startDate: START, raceDate: RACE, raceType: 'beast', terrain: 'flat',
 	longestRun: 3, pace: '9:30', goalPace: '9:00', dbMax: null,
 	knee: false, shoulder: false, back: false, heart: false, pullupBar: true,
 };
 
-// Saturday miles by week (index 0 is the baseline week). Week 17 is the race.
-const LONG_MILES = [0, 3, 3.5, 4, 3, 4.5, 5.5, 6, 5, 7, 8, 9, 7, 10, 11, 12, 7, 0];
-const CUTBACK_WEEKS = [4, 8, 12];
+// Saturday miles for a 13 mile Beast with 15 training weeks, before the taper.
+const BEAST_15_WEEKS = [3, 3.5, 4, 3, 4.5, 5.5, 6, 5, 7, 8, 9, 7, 10, 11, 12];
 
 const DAY = 86400000;
 const toMs = (d) => Date.parse(d + 'T00:00:00Z');
@@ -21,18 +26,63 @@ export const addDays = (d, n) => new Date(toMs(d) + n * DAY).toISOString().slice
 export const daysBetween = (a, b) => Math.round((toMs(b) - toMs(a)) / DAY);
 export const dayOfWeek = (d) => new Date(toMs(d)).getUTCDay();
 
-export function weekOf(date) {
-	if (date < FIRST_MONDAY) return 0;
-	return Math.floor(daysBetween(FIRST_MONDAY, date) / 7) + 1;
+const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') && !Number.isNaN(toMs(d));
+/** The next day after `date` that is not a Sunday. */
+const nextTrainingDay = (date) => addDays(date, dayOfWeek(date) === 6 ? 2 : 1);
+
+/** Why these race dates cannot make a plan, or '' if they can. */
+export function dateProblem(startDate, raceDate) {
+	if (!isDate(startDate) || !isDate(raceDate)) return 'Enter both a plan start date and a race date.';
+	if (daysBetween(startDate, raceDate) < 21) return 'The race date must be at least 3 weeks after the plan start date.';
+	if (daysBetween(startDate, raceDate) > 728) return 'The race date must be within 2 years of the plan start date.';
+	return '';
 }
 
-export function phaseOf(week) {
+/**
+ * The plan's shape for one profile: two baseline test days, then Monday-to-Sunday
+ * weeks numbered from 1, ending with race week.
+ */
+export function calendar(profile = {}) {
+	let start = profile.startDate ?? START;
+	let race = profile.raceDate ?? RACE;
+	if (dateProblem(start, race)) [start, race] = [START, RACE];
+	const type = Object.hasOwn(RACE_TYPES, profile.raceType) ? profile.raceType : 'beast';
+	const first = dayOfWeek(start) === 0 ? addDays(start, 1) : start;
+	const second = nextTrainingDay(first);
+	const firstMonday = addDays(second, ((8 - dayOfWeek(second)) % 7) || 7);
+	const weeks = Math.floor(daysBetween(firstMonday, race) / 7) + 1;
+	const taper = weeks >= 8 ? 2 : 1;
+	return { start, first, second, firstMonday, race, weeks, taper, training: weeks - taper, type };
+}
+
+export function weekOf(date, cal = calendar()) {
+	if (date < cal.firstMonday) return 0;
+	return Math.floor(daysBetween(cal.firstMonday, date) / 7) + 1;
+}
+
+/** Base, Build, Strength and Peak share the training weeks roughly 4:4:4:3. */
+export function phaseOf(week, cal = calendar()) {
 	if (week === 0) return 'Baseline';
-	if (week <= 4) return 'Base';
-	if (week <= 8) return 'Build';
-	if (week <= 12) return 'Strength';
-	if (week <= 15) return 'Peak';
-	return 'Taper';
+	if (week > cal.training) return 'Taper';
+	const upTo = (fifteenths) => Math.round((cal.training * fifteenths) / 15);
+	if (week <= upTo(4)) return 'Base';
+	if (week <= upTo(8)) return 'Build';
+	if (week <= upTo(12)) return 'Strength';
+	return 'Peak';
+}
+
+/** Every fourth week is lighter, except close to the taper. */
+const isCutback = (week, cal) => week > 0 && week % 4 === 0 && week <= cal.training - 3;
+
+/** Planned Saturday miles before any adjustment for how training is going. */
+function plannedLong(week, cal) {
+	const { firstLong, peakLong } = RACE_TYPES[cal.type];
+	const nearest = (n) => Math.round(n * 2) / 2;
+	if (week > cal.training) return Math.round(peakLong * 0.6);
+	if (cal.type === 'beast' && cal.training === 15) return BEAST_15_WEEKS[week - 1];
+	const ramp = cal.training > 1 ? (week - 1) / (cal.training - 1) : 1;
+	const distance = firstLong + (peakLong - firstLong) * ramp;
+	return nearest(isCutback(week, cal) ? distance * 0.75 : distance);
 }
 
 export function parsePace(text) {
@@ -137,10 +187,11 @@ const ex = (id, name, rx, track = null) => ({ id, name, rx, track });
 
 function context(state, date, today) {
 	const profile = { ...DEFAULT_PROFILE, ...state.profile };
-	const week = weekOf(date);
+	const cal = calendar(profile);
+	const week = weekOf(date, cal);
 	const ready = readiness(state, date, today);
-	const phase = phaseOf(week);
-	const cutback = CUTBACK_WEEKS.includes(week);
+	const phase = phaseOf(week, cal);
+	const cutback = isCutback(week, cal);
 	let sets = { Baseline: 3, Base: 3, Build: 4, Strength: 4, Peak: 4, Taper: 2 }[phase];
 	if (cutback) sets -= 1;
 	if (ready.level === 'easy') sets -= 1;
@@ -152,7 +203,7 @@ function context(state, date, today) {
 	const comfortable = paces.length ? median(paces) : parsePace(profile.pace) ?? 570;
 	const goal = parsePace(profile.goalPace) ?? 540;
 
-	return { state, date, today, profile, week, phase, cutback, ready, sets, best, comfortable, goal };
+	return { state, date, today, profile, cal, week, phase, cutback, ready, sets, best, comfortable, goal };
 }
 
 /** A weighted exercise whose suggested load follows the last logged effort. */
@@ -215,7 +266,7 @@ function strengthPull(c, home) {
 			lift(c, 'farmer', 'Farmer carry (per hand)', '40 m'),
 			hang(c),
 		);
-		if (c.week >= 5 && !c.profile.shoulder) blocks.push(ex('pinch', 'Plate pinch or towel hang', `${c.sets} × 20-30 s`));
+		if (c.phase !== 'Base' && !c.profile.shoulder) blocks.push(ex('pinch', 'Plate pinch or towel hang', `${c.sets} × 20-30 s`));
 	}
 	return { title: home ? 'Pull and grip (home)' : 'Pull and grip', minutes: 40, blocks };
 }
@@ -271,8 +322,11 @@ function speedRun(c) {
 	let title;
 	let work;
 	if (c.phase === 'Strength' && c.week % 2 === 0) {
-		title = 'Rough ground intervals';
-		work = `${7 - trim} × 90 s hard on grass or dirt (treadmill 3% if indoors), easy jog between`;
+		const hilly = c.profile.terrain === 'hilly';
+		title = hilly ? 'Hill repeats' : 'Rough ground intervals';
+		work = hilly
+			? `${7 - trim} × 90 s uphill (treadmill 6-8% or a real hill), walk down to recover`
+			: `${7 - trim} × 90 s hard on grass or dirt (treadmill 3% if indoors), easy jog between`;
 	} else if (c.week % 2 === 1) {
 		title = 'Intervals';
 		const long = c.phase === 'Peak';
@@ -319,11 +373,11 @@ function recentLongest(c) {
 }
 
 function longRun(c) {
-	let target = LONG_MILES[c.week];
+	let target = plannedLong(c.week, c.cal);
 	const notes = [];
 	const lighter = c.cutback || c.phase === 'Taper';
 	const base = recentLongest(c);
-	if (!lighter) target = Math.max(target, Math.min(base - 1, 10));
+	if (!lighter) target = Math.max(target, Math.min(base - 1, RACE_TYPES[c.cal.type].peakLong - 2));
 	if (c.ready.level === 'easy') target *= 0.85;
 	// Only cap sessions close to today. Later weeks show the planned build.
 	if (daysBetween(c.today, c.date) <= 6) {
@@ -334,14 +388,21 @@ function longRun(c) {
 		}
 	}
 	const blocks = [ex('longrun', 'Long run', `${miles(target)} mi at about ${formatPace(c.comfortable + 60)}/mi. Walk breaks are fine.`, 'run')];
-	if (c.week >= 9 && !lighter) blocks.push(ex('obstacles', 'Trail or obstacle practice', 'Run grass, dirt or trail like a farm course, and stop twice for 15 burpees'));
-	if (c.week >= 6) blocks.push(ex('fuel', 'Fuel practice', 'Carry water, take 30 g carbs every 45 min past the first hour'));
-	if (c.week >= 14) notes.push('Early May can be warm and humid. Practice running in the warmer part of the day and carry water.');
+	const late = c.phase === 'Strength' || c.phase === 'Peak';
+	const ground = c.profile.terrain === 'hilly' ? 'Run hills and trail if you can' : 'Run grass, dirt or trail if you can';
+	if (late && !lighter) blocks.push(ex('obstacles', 'Trail or obstacle practice', `${ground}, and stop twice for 15 burpees`));
+	if (target >= 5 && c.cal.type !== 'sprint' && c.week > c.cal.training / 3) {
+		blocks.push(ex('fuel', 'Fuel practice', 'Carry water, take 30 g carbs every 45 min past the first hour'));
+	}
+	const raceMonth = Number(c.cal.race.slice(5, 7));
+	if (raceMonth >= 5 && raceMonth <= 9 && (c.phase === 'Peak' || c.phase === 'Taper')) {
+		notes.push('Your race falls in a warm month. Do some runs in the warmer part of the day and carry water.');
+	}
 	return { title: `Long run: ${miles(target)} mi`, minutes: Math.round((target * (c.comfortable + 60)) / 60), blocks, notes };
 }
 
 function baseline(c) {
-	if (dayOfWeek(c.date) === 5) {
+	if (c.date === c.cal.first) {
 		return {
 			title: 'Baseline: strength test',
 			minutes: 35,
@@ -353,6 +414,9 @@ function baseline(c) {
 			],
 		};
 	}
+	if (c.date !== c.cal.second) {
+		return { title: 'Easy day', minutes: 30, blocks: [ex('walk', 'Walk and stretch', '30 min, nothing hard. Training weeks start Monday.')] };
+	}
 	return {
 		title: 'Baseline: run test',
 		minutes: 35,
@@ -360,27 +424,32 @@ function baseline(c) {
 	};
 }
 
-function raceWeek(c, dow) {
-	if (dow === 1) return { title: 'Light strength', minutes: 25, blocks: [WARMUP, pullups(c), hang(c), ex('squat_bw', 'Bodyweight squat', '2 × 15')] };
-	if (dow === 2) return { title: 'Short run with strides', minutes: 30, blocks: [ex('easyrun', 'Easy run', '2 mi, then 4 × 20 s fast', 'run')] };
-	if (dow === 4) return { title: 'Shakeout', minutes: 20, blocks: [ex('easyrun', 'Very easy jog', '1.5 mi', 'run')] };
+/** The last five days, counted back from race day so any weekday race works. */
+function raceWeek(c, daysOut) {
+	if (daysOut === 5) return { title: 'Light strength', minutes: 25, blocks: [WARMUP, pullups(c), hang(c), ex('squat_bw', 'Bodyweight squat', '2 × 15')] };
+	if (daysOut === 4) return { title: 'Short run with strides', minutes: 30, blocks: [ex('easyrun', 'Easy run', '2 mi, then 4 × 20 s fast', 'run')] };
+	if (daysOut === 2) return { title: 'Shakeout', minutes: 20, blocks: [ex('easyrun', 'Very easy jog', '1.5 mi', 'run')] };
 	return { title: 'Rest and pack', minutes: 0, blocks: [ex('pack', 'Race prep', 'Lay out kit, trail shoes, hydration, fuel. Sleep 8 hours.')] };
 }
 
 /** The workout for one date. `home` swaps gym sessions for home versions. */
 export function buildSession(state, date, { today = date, home = false } = {}) {
-	const none = (type, title, text) => ({ type, title, minutes: 0, blocks: [], notes: [text], adjustments: [], week: weekOf(date), phase: '' });
-	if (date < START) return none('pre', 'Plan starts January 1', 'Use the time to set up your profile and take a starting weight.');
-	if (date > RACE) return none('done', 'Race complete', 'Log how it went, then recover.');
-	if (date === RACE) return none('race', 'Race day: Spartan Beast', 'Start slow, save your grip for the obstacles, eat and drink early. Finish strong.');
+	const cal = calendar(state.profile);
+	const week = weekOf(date, cal);
+	const none = (type, title, text) => ({ type, title, minutes: 0, blocks: [], notes: [text], adjustments: [], week, phase: '' });
+	if (date < cal.start) return none('pre', 'Plan has not started', `It starts ${cal.start}. Use the time to set up your profile and take a starting weight.`);
+	if (date > cal.race) return none('done', 'Race complete', 'Log how it went, then recover.');
+	if (date === cal.race) return none('race', `Race day: ${RACE_TYPES[cal.type].name}`, 'Start slow, save your grip for the obstacles, eat and drink early. Finish strong.');
 	const dow = dayOfWeek(date);
-	if (dow === 0) return { ...none('rest', 'Rest day', 'Full rest. A walk and some stretching are fine.'), phase: phaseOf(weekOf(date)) };
+	if (dow === 0) return { ...none('rest', 'Rest day', 'Full rest. A walk and some stretching are fine.'), phase: phaseOf(week, cal) };
 
 	const c = context(state, date, today);
-	const canGoHome = c.week > 0 && c.week < 17 && (dow === 1 || dow === 3);
+	const daysOut = daysBetween(date, cal.race);
+	const racing = c.week > 0 && daysOut <= 5;
+	const canGoHome = c.week > 0 && !racing && (dow === 1 || dow === 3);
 	let session;
 	if (c.week === 0) session = baseline(c);
-	else if (c.week === 17) session = raceWeek(c, dow);
+	else if (racing) session = raceWeek(c, daysOut);
 	else session = [null, () => strengthPull(c, home), () => speedRun(c), () => strengthLegs(c, home), () => easyRun(c), () => circuit(c), () => longRun(c)][dow]();
 
 	const adjustments = c.ready.reason ? [c.ready.reason] : [];

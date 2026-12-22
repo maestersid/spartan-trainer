@@ -1,6 +1,6 @@
 # Spartan Trainer
 
-An installable web app that trains for the Spartan Beast on May 1, 2027. Plain HTML and JavaScript, no dependencies, no build step.
+An installable web app that trains for a Spartan Sprint, Super or Beast on your race date. Plain HTML and JavaScript, no dependencies, no build step.
 
 ## Run on this PC
 
@@ -30,8 +30,10 @@ Open the hosted address in Safari, tap **Share**, then **Add to Home Screen**. S
 
 ## The plan
 
-- Jan 1-2: baseline tests. Jan 4 to May 1: 17 weeks (Base, Build, Strength, Peak, Taper), with cutback weeks 4, 8 and 12.
-- Mon pull and grip, Tue speed or rough ground, Wed legs and carries, Thu easy run and rope, Fri home circuit, Sat long run, Sun rest.
+- On the Profile tab, set the race type, race date, plan start date and course terrain. The defaults are a Beast on May 1, 2027, starting January 1.
+- The first two days are baseline tests. Then come weekly blocks through race day: Base, Build, Strength, Peak and Taper, with a lighter week every fourth week.
+- Under 8 weeks, the build is very compressed, so long runs rise quickly.
+- Mon pull and grip, Tue speed, hills or rough ground, Wed legs and carries, Thu easy run and rope, Fri home circuit, Sat long run, Sun rest.
 
 ## How it adapts
 

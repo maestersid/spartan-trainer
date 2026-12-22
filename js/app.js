@@ -13,7 +13,8 @@ const localToday = () => {
 	return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 let tab = state.setupDone ? 'today' : 'profile';
-let selected = localToday() < plan.START ? plan.START : localToday();
+const planStart = () => plan.calendar(state.profile).start;
+let selected = localToday() < planStart() ? planStart() : localToday();
 
 const escape = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 const pretty = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -41,8 +42,9 @@ function renderToday() {
 	const today = localToday();
 	const log = state.logs[selected] ?? {};
 	const s = plan.buildSession(state, selected, { today, home: log.home });
-	const toRace = plan.daysBetween(today, plan.RACE);
-	const meta = [s.week > 0 && s.week <= 17 ? `Week ${s.week} of 17` : '', s.phase, s.minutes ? `about ${s.minutes} min` : ''].filter(Boolean).join(' · ');
+	const cal = plan.calendar(state.profile);
+	const toRace = plan.daysBetween(today, cal.race);
+	const meta = [s.week > 0 && s.week <= cal.weeks ? `Week ${s.week} of ${cal.weeks}` : '', s.phase, s.minutes ? `about ${s.minutes} min` : ''].filter(Boolean).join(' · ');
 
 	const blocks = s.blocks.map((b) => `
 		<li>
@@ -114,19 +116,20 @@ function renderToday() {
 
 function renderPlan() {
 	const today = localToday();
-	const current = plan.weekOf(today < plan.START ? plan.START : today);
-	let html = '<h2>Training plan</h2>';
-	for (let week = 0; week <= 17; week++) {
-		const first = week ? plan.addDays(plan.FIRST_MONDAY, (week - 1) * 7) : plan.START;
+	const cal = plan.calendar(state.profile);
+	const current = plan.weekOf(today < cal.start ? cal.start : today, cal);
+	let html = `<h2>Training plan</h2><p class="muted">${plan.RACE_TYPES[cal.type].label} on ${pretty(cal.race)}, ${new Date(cal.race + 'T00:00:00').getFullYear()}</p>`;
+	for (let week = 0; week <= cal.weeks; week++) {
+		const first = week ? plan.addDays(cal.firstMonday, (week - 1) * 7) : cal.start;
 		const days = [];
-		for (let d = first; plan.weekOf(d) === week && d <= plan.RACE; d = plan.addDays(d, 1)) {
+		for (let d = first; plan.weekOf(d, cal) === week && d <= cal.race; d = plan.addDays(d, 1)) {
 			const s = plan.buildSession(state, d, { today });
 			const status = state.logs[d]?.status;
 			const mark = status === 'done' ? '✓' : status === 'skipped' ? '✕' : '';
 			days.push(`<li><button data-date="${d}"><span>${pretty(d)}</span><span>${escape(s.title)}</span><span>${mark}</span></button></li>`);
 		}
 		html += `<details class="card" ${week === current ? 'open' : ''}>
-			<summary>${week ? `Week ${week}` : 'Start'} · ${plan.phaseOf(week)}</summary>
+			<summary>${week ? `Week ${week}` : 'Start'} · ${plan.phaseOf(week, cal)}</summary>
 			<ul class="week">${days.join('')}</ul></details>`;
 	}
 	view.innerHTML = html;
@@ -230,6 +233,11 @@ const NUMBERS = [
 	['longestRun', 'Longest run in the last month (miles)'],
 	['dbMax', 'Heaviest each dumbbell goes (lb, optional)'],
 ];
+const DATES = [['startDate', 'Plan start date'], ['raceDate', 'Race date']];
+const CHOICES = [
+	['raceType', 'Race type', Object.entries(plan.RACE_TYPES).map(([value, race]) => [value, race.label])],
+	['terrain', 'Course terrain', [['flat', 'Mostly flat'], ['hilly', 'Hilly']]],
+];
 const PACES = [['pace', 'Comfortable pace (min:sec per mile)'], ['goalPace', 'Goal pace (min:sec per mile)']];
 const FLAGS = [
 	['pullupBar', 'I have a pull-up bar at home'],
@@ -245,6 +253,8 @@ function renderProfile() {
 		<h2>${state.setupDone ? 'Profile' : 'Set up your profile'}</h2>
 		${state.setupDone ? '' : '<p class="note">The values shown are starting guesses. Correct them: the plan is built from these.</p>'}
 		<form id="profile" class="card">
+			${CHOICES.map(([k, t, options]) => `<label>${t}<select name="${k}">${options.map(([value, text]) => `<option value="${value}" ${p[k] === value ? 'selected' : ''}>${text}</option>`).join('')}</select></label>`).join('')}
+			${DATES.map(([k, t]) => `<label>${t}<input type="date" name="${k}" value="${escape(p[k])}" required></label>`).join('')}
 			${NUMBERS.map(([k, t]) => `<label>${t}<input type="number" min="0" step="any" inputmode="decimal" name="${k}" value="${escape(p[k])}" ${k === 'dbMax' ? '' : 'required'}></label>`).join('')}
 			${PACES.map(([k, t]) => `<label>${t}<input name="${k}" value="${escape(p[k])}" pattern="\\d{1,2}:[0-5]\\d" required></label>`).join('')}
 			${FLAGS.map(([k, t]) => `<label class="check"><input type="checkbox" name="${k}" ${p[k] ? 'checked' : ''}> ${t}</label>`).join('')}
@@ -262,6 +272,13 @@ function renderProfile() {
 	view.querySelector('#profile').addEventListener('submit', (e) => {
 		e.preventDefault();
 		const data = new FormData(e.target);
+		const problem = plan.dateProblem(data.get('startDate'), data.get('raceDate'));
+		if (problem) {
+			alert(problem);
+			return;
+		}
+		for (const [k] of [...DATES, ...CHOICES]) p[k] = data.get(k);
+		if (selected < p.startDate || selected > p.raceDate) selected = localToday() < p.startDate ? p.startDate : localToday();
 		for (const [k] of NUMBERS) p[k] = data.get(k) === '' ? null : Number(data.get(k));
 		for (const [k] of PACES) p[k] = data.get(k);
 		for (const [k] of FLAGS) p[k] = data.has(k);
